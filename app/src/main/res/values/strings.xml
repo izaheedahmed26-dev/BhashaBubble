@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BhashaBubble</string>
+    <string name="app_subtitle">Live English → Hindi &amp; Tamil Floating Course Translator</string>
+
+    <string name="lang_hindi">Hindi (हिन्दी)</string>
+    <string name="lang_tamil">Tamil (தமிழ்)</string>
+
+    <string name="action_start">Start</string>
+    <string name="action_stop">Stop</string>
+    <string name="mode_speaker_mic_short">Speaker/Mic</string>
+    <string name="mode_internal_short">Internal Audio</string>
+
+    <string name="status_granted">Granted</string>
+    <string name="status_required">Required</string>
+    <string name="status_configured">Configured</string>
+    <string name="status_missing_key">Key needed</string>
+
+    <string name="hint_speaker_mic_default">Speaker / Mic mode uses AudioRecord with Acoustic Echo Cancellation &amp; Noise Suppression — works with Udemy and DRM-protected apps.</string>
+    <string name="hint_internal_audio_on">Internal Audio uses Android MediaProjection playback capture. If a course app blocks capture (DRM), BhashaBubble automatically falls back to Speaker/Mic.</string>
+
+    <string name="empty_transcript_feed">Translated English → Hindi / Tamil captions will appear here in real time while the floating bubble is active.</string>
+    <string name="chunk_seconds_format">%d seconds</string>
+    <string name="error_paste_gemini_key">Please paste your free Gemini API key above before testing.</string>
+    <string name="testing_gemini_status">Testing Gemini translation (%1$s)…</string>
+    <string name="test_success_format">Success (%1$s): %2$s</string>
+    <string name="test_failed_format">Failed: %1$s</string>
+</resources>
