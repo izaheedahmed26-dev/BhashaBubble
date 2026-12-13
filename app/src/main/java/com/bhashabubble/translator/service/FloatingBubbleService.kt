@@ -389,8 +389,7 @@ class FloatingBubbleService : Service() {
             )
         }
     }
-
-    private fun showAllLanguagesPicker() {
+        private fun showAllLanguagesPicker() {
         val allTargets = AppLanguage.targetLanguages()
         val labels = allTargets.map { it.displayLabel }.toTypedArray()
         val currentIndex = allTargets.indexOf(activeLanguage).coerceAtLeast(0)
@@ -432,4 +431,380 @@ class FloatingBubbleService : Service() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - initialTouchX).to
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) {
+                        moved = true
+                    }
+                    params.x = initialX + dx
+                    params.y = initialY + dy
+                    bubbleBinding?.root?.let { root ->
+                        windowManager.updateViewLayout(root, params)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    prefs.bubbleX = params.x
+                    prefs.bubbleY = params.y
+                    if (!moved) {
+                        onTap?.invoke()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun switchLanguage(language: AppLanguage) {
+        activeLanguage = language
+        prefs.targetLanguage = language
+        voiceOutput.setLanguage(language)
+        updateBubbleUi()
+        TranslationStateBus.update {
+            it.copy(
+                activeLanguage = language,
+                statusMessage = "Switched voice output to ${language.displayLabel}"
+            )
+        }
+        if (isListening && prefs.sttEngine == SttEngine.GEMINI_LIVE_STREAM) {
+            stopCaptureEngines()
+            startCaptureEngines()
+        }
+    }
+
+    private fun startListeningPipeline() {
+        if (prefs.geminiApiKey.isEmpty()) {
+            updateStatus("Add your free Gemini API key in Settings first.")
+            Toast.makeText(this, "Please add your Gemini API key in Settings.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        isListening = true
+        activeSourceLanguage = prefs.sourceLanguage
+        voiceOutput.setLanguage(activeLanguage)
+        voiceOutput.setSpeechRate(prefs.speechRate)
+        startCaptureEngines()
+        updateBubbleUi()
+        updateNotification()
+    }
+
+    private fun startCaptureEngines() {
+        val engine = prefs.sttEngine
+
+        if (engine == SttEngine.GEMINI_LIVE_STREAM) {
+            speechRecognizer?.stop()
+            val voice = prefs.voicePersona
+            bubbleBinding?.tvLiveEnglish?.text =
+                "Input: ${activeSourceLanguage.nativeLabel} → ${activeLanguage.nativeLabel} (${if (voice.isMale) "Male" else "Female"})"
+            geminiLiveClient?.connect(
+                apiKey = prefs.geminiApiKey,
+                sourceLanguage = activeSourceLanguage,
+                targetLanguage = activeLanguage,
+                voicePersona = voice
+            )
+            audioCaptureManager?.start(
+                mode = activeAudioMode,
+                chunkSeconds = prefs.chunkSeconds,
+                mediaProjection = mediaProjection,
+                liveStreamMode = true
+            )
+            return
+        }
+
+        val useAudioRecord = activeAudioMode == AudioSourceMode.INTERNAL_AUDIO ||
+            engine == SttEngine.OPENAI_WHISPER ||
+            engine == SttEngine.GEMINI_DIRECT_AUDIO
+
+        if (useAudioRecord) {
+            speechRecognizer?.stop()
+            val label = if (activeAudioMode == AudioSourceMode.INTERNAL_AUDIO) {
+                "Capturing internal audio (${prefs.chunkSeconds}s chunks)..."
+            } else {
+                "Listening via Speaker/Mic AEC (${prefs.chunkSeconds}s chunks)..."
+            }
+            updateStatus(label)
+            audioCaptureManager?.start(
+                mode = activeAudioMode,
+                chunkSeconds = prefs.chunkSeconds,
+                mediaProjection = mediaProjection,
+                liveStreamMode = false
+            )
+        } else {
+            audioCaptureManager?.stop()
+            updateStatus("Listening to speaker via SpeechRecognizer...")
+            speechRecognizer?.start()
+        }
+    }
+
+    private fun stopCaptureEngines() {
+        geminiLiveClient?.disconnect()
+        speechRecognizer?.stop()
+        audioCaptureManager?.stop()
+    }
+
+    private fun stopListeningPipeline() {
+        isListening = false
+        stopCaptureEngines()
+        voiceOutput.stopSpeaking()
+        updateStatus("Paused — tap Start to resume")
+        updateBubbleUi()
+        updateNotification()
+    }
+
+    private fun handleEnglishTranscript(englishText: String) {
+        val clean = englishText.trim()
+        if (clean.length < 3 || !isListening) return
+
+        val languageAtCapture = activeLanguage
+        val model = prefs.geminiModel
+        val apiKey = prefs.geminiApiKey
+
+        serviceScope.launch {
+            bubbleBinding?.tvLiveEnglish?.text = clean
+            updateStatus("Translating to ${languageAtCapture.nativeLabel}...")
+
+            val translatedResult = geminiTranslator.translateText(
+                englishText = clean,
+                targetLanguage = languageAtCapture,
+                apiKey = apiKey,
+                model = model
+            )
+
+            translatedResult.onSuccess { translated ->
+                if (translated.isNotEmpty() && isListening) {
+                    bubbleBinding?.tvLiveTranslated?.text = translated
+                    TranslationStateBus.appendTranscript(
+                        english = clean,
+                        translated = translated,
+                        language = languageAtCapture,
+                        sourceMode = activeAudioMode
+                    )
+                    updateStatus("Speaking ${languageAtCapture.nativeLabel}...")
+                    voiceOutput.speak(translated)
+                }
+            }.onFailure { err ->
+                updateStatus("Gemini error: ${err.message ?: "check API key"}")
+            }
+        }
+    }
+
+    private suspend fun handleCapturedAudioChunk(wavBytes: ByteArray) {
+        if (!isListening) return
+
+        val languageAtCapture = activeLanguage
+        val geminiKey = prefs.geminiApiKey
+        val geminiModel = prefs.geminiModel
+        val openAiKey = prefs.openAiApiKey
+
+        val useWhisper = prefs.sttEngine == SttEngine.OPENAI_WHISPER && openAiKey.isNotEmpty()
+
+        if (useWhisper) {
+            withContext(Dispatchers.Main.immediate) {
+                updateStatus("Transcribing chunk with Whisper...")
+            }
+            val sttResult = whisperClient.transcribeWav(wavBytes, openAiKey)
+            sttResult.onSuccess { english ->
+                if (english.isNotBlank()) {
+                    withContext(Dispatchers.Main.immediate) {
+                        handleEnglishTranscript(english)
+                    }
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main.immediate) {
+                    updateStatus("Whisper error: ${err.message ?: "network failed"}")
+                }
+            }
+        } else {
+            withContext(Dispatchers.Main.immediate) {
+                updateStatus("Transcribing & translating with Gemini...")
+            }
+            val result = geminiTranslator.transcribeAndTranslateAudio(
+                wavBytes = wavBytes,
+                targetLanguage = languageAtCapture,
+                apiKey = geminiKey,
+                model = geminiModel
+            )
+            result.onSuccess { (english, translated) ->
+                if (translated.isNotBlank() && isListening) {
+                    withContext(Dispatchers.Main.immediate) {
+                        bubbleBinding?.tvLiveEnglish?.text = english.ifBlank { "(Audio chunk)" }
+                        bubbleBinding?.tvLiveTranslated?.text = translated
+                        TranslationStateBus.appendTranscript(
+                            english = english.ifBlank { "(Audio chunk)" },
+                            translated = translated,
+                            language = languageAtCapture,
+                            sourceMode = activeAudioMode
+                        )
+                        updateStatus("Speaking ${languageAtCapture.nativeLabel}...")
+                        voiceOutput.speak(translated)
+                    }
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main.immediate) {
+                    updateStatus("Gemini error: ${err.message ?: "check API key"}")
+                }
+            }
+        }
+    }
+
+    private fun updateStatus(message: String) {
+        bubbleBinding?.tvBubbleStatus?.text = message
+        TranslationStateBus.update {
+            it.copy(
+                isListening = isListening,
+                activeLanguage = activeLanguage,
+                activeAudioMode = activeAudioMode,
+                statusMessage = message
+            )
+        }
+    }
+
+    private fun updateBubbleUi() {
+        val binding = bubbleBinding ?: return
+
+        binding.collapsedBubble.visibility = if (isCollapsed) View.VISIBLE else View.GONE
+        binding.expandedCard.visibility = if (isCollapsed) View.GONE else View.VISIBLE
+
+        val voiceLabel = if (prefs.voicePersona.isMale) "Male" else "Female"
+        binding.tvAudioModeTag.text = if (activeAudioMode == AudioSourceMode.INTERNAL_AUDIO) {
+            "LIVE • $voiceLabel"
+        } else {
+            "MIC • $voiceLabel"
+        }
+
+        val isHindi = activeLanguage == AppLanguage.HINDI
+        binding.btnLangHindi.setBackgroundResource(
+            if (isHindi) R.drawable.bg_lang_chip_active else R.drawable.bg_lang_chip_inactive
+        )
+        binding.btnLangHindi.setTextColor(
+            ContextCompat.getColor(this, if (isHindi) R.color.white else R.color.overlay_text_muted)
+        )
+
+        binding.btnLangTamil.text = if (!isHindi) {
+            "${activeLanguage.nativeLabel} ▼"
+        } else {
+            "All Languages ▼"
+        }
+        binding.btnLangTamil.setBackgroundResource(
+            if (!isHindi) R.drawable.bg_lang_chip_active else R.drawable.bg_lang_chip_inactive
+        )
+        binding.btnLangTamil.setTextColor(
+            ContextCompat.getColor(this, if (!isHindi) R.color.white else R.color.overlay_text_muted)
+        )
+
+        if (isListening) {
+            binding.btnToggleStartStop.text = getString(R.string.action_stop)
+            binding.btnToggleStartStop.setIconResource(R.drawable.ic_stop)
+            binding.btnToggleStartStop.backgroundTintList =
+                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.danger_crimson))
+        } else {
+            binding.btnToggleStartStop.text = getString(R.string.action_start)
+            binding.btnToggleStartStop.setIconResource(R.drawable.ic_play)
+            binding.btnToggleStartStop.backgroundTintList =
+                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.teal_primary))
+        }
+    }
+
+    private fun createNotificationChannel() {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Live Course Translation",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Keeps the floating live translator bubble active over all apps."
+        }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, FloatingBubbleService::class.java).setAction(ACTION_CLOSE_BUBBLE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val status = if (isListening) {
+            "Translating live to ${activeLanguage.displayLabel}"
+        } else {
+            "Floating bubble active (${activeLanguage.displayLabel})"
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_translate)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(status)
+            .setOngoing(true)
+            .setContentIntent(openIntent)
+            .addAction(R.drawable.ic_close, "Close Bubble", stopIntent)
+            .build()
+    }
+
+    private fun updateNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    private fun releaseMediaProjection() {
+        try {
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+        }
+        mediaProjection = null
+    }
+
+    override fun onDestroy() {
+        if (isHeadsetReceiverRegistered) {
+            try {
+                unregisterReceiver(headsetReceiver)
+            } catch (_: Exception) {
+            }
+            isHeadsetReceiverRegistered = false
+        }
+        stopCaptureEngines()
+        releaseMediaProjection()
+        voiceOutput.shutdown()
+        bubbleBinding?.root?.let { root ->
+            try {
+                windowManager.removeView(root)
+            } catch (_: Exception) {
+            }
+        }
+        bubbleBinding = null
+        TranslationStateBus.update {
+            it.copy(
+                isBubbleVisible = false,
+                isListening = false,
+                isSpeakingTts = false,
+                statusMessage = "Floating bubble closed"
+            )
+        }
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_SHOW_BUBBLE = "com.bhashabubble.action.SHOW_BUBBLE"
+        const val ACTION_START_TRANSLATION = "com.bhashabubble.action.START_TRANSLATION"
+        const val ACTION_STOP_TRANSLATION = "com.bhashabubble.action.STOP_TRANSLATION"
+        const val ACTION_SWITCH_LANGUAGE = "com.bhashabubble.action.SWITCH_LANGUAGE"
+        const val ACTION_CLOSE_BUBBLE = "com.bhashabubble.action.CLOSE_BUBBLE"
+
+        const val EXTRA_LANGUAGE_CODE = "extra_language_code"
+        const val EXTRA_PROJECTION_RESULT_CODE = "extra_projection_result_code"
+        const val EXTRA_PROJECTION_DATA = "extra_projection_data"
+
+        private const val CHANNEL_ID = "bhasha_bubble_live_channel"
+        private const val NOTIFICATION_ID = 4042
+    }
+}
