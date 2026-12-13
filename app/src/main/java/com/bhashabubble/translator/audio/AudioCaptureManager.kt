@@ -21,12 +21,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AudioCaptureManager(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onAudioChunkReady: suspend (ByteArray) -> Unit,
+    private val onLivePcmFrameReady: ((ByteArray) -> Unit)? = null,
     private val onDrmBlockedFallback: () -> Unit,
     private val onError: (String) -> Unit
 ) {
@@ -46,7 +49,8 @@ class AudioCaptureManager(
     fun start(
         mode: AudioSourceMode,
         chunkSeconds: Int,
-        mediaProjection: MediaProjection? = null
+        mediaProjection: MediaProjection? = null,
+        liveStreamMode: Boolean = false
     ) {
         stop()
 
@@ -97,17 +101,36 @@ class AudioCaptureManager(
         val samplesPerChunk = WavEncoder.SAMPLE_RATE * chunkSeconds.coerceIn(2, 6)
         captureJob = scope.launch(Dispatchers.IO) {
             val chunkBuffer = ShortArray(samplesPerChunk)
-            val readFrame = ShortArray(1024)
+            // 1600 samples at 16kHz = 100ms ultra-low-latency live frames
+            val readFrame = ShortArray(if (liveStreamMode) 1600 else 1024)
             var filled = 0
             var consecutiveZeroChunks = 0
+            var consecutiveZeroLiveFrames = 0
 
             while (isActive && isRunning.get()) {
                 val count = record.read(readFrame, 0, readFrame.size)
                 if (count <= 0) continue
 
                 if (isMutedForTts.get()) {
-                    // Discard samples captured while our own Hindi/Tamil TTS voice is playing
                     filled = 0
+                    continue
+                }
+
+                if (liveStreamMode) {
+                    val isZero = WavEncoder.isCompletelySilent(readFrame, count)
+                    if (mode == AudioSourceMode.INTERNAL_AUDIO && isZero) {
+                        consecutiveZeroLiveFrames++
+                        if (consecutiveZeroLiveFrames >= 40) {
+                            Log.w(TAG, "Internal audio DRM blocked in live mode; falling back to Speaker/Mic.")
+                            onDrmBlockedFallback()
+                            break
+                        }
+                    } else {
+                        consecutiveZeroLiveFrames = 0
+                    }
+
+                    val pcmBytes = shortsToLittleEndianBytes(readFrame, count)
+                    onLivePcmFrameReady?.invoke(pcmBytes)
                     continue
                 }
 
@@ -141,6 +164,14 @@ class AudioCaptureManager(
         }
     }
 
+    private fun shortsToLittleEndianBytes(samples: ShortArray, count: Int): ByteArray {
+        val byteBuffer = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until count) {
+            byteBuffer.putShort(samples[i])
+        }
+        return byteBuffer.array()
+    }
+
     @SuppressLint("MissingPermission")
     private fun createSpeakerMicAudioRecord(minBufBytes: Int): AudioRecord? {
         val format = AudioFormat.Builder()
@@ -149,7 +180,6 @@ class AudioCaptureManager(
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
             .build()
 
-        // Prefer VOICE_COMMUNICATION so AcousticEchoCanceler & NoiseSuppressor engage cleanly
         val voiceComm = try {
             AudioRecord.Builder()
                 .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
