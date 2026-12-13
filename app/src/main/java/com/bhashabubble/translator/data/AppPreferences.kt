@@ -3,28 +3,97 @@ package com.bhashabubble.translator.data
 import android.content.Context
 import android.content.SharedPreferences
 
-enum class TargetLanguage(
+enum class AppLanguage(
     val code: String,
     val displayLabel: String,
     val nativeLabel: String,
-    val localeTag: String
+    val localeTag: String,
+    val englishName: String
 ) {
+    AUTO(
+        code = "auto",
+        displayLabel = "Auto Detect",
+        nativeLabel = "Auto",
+        localeTag = "en-US",
+        englishName = "the spoken language automatically"
+    ),
+    ENGLISH(
+        code = "en",
+        displayLabel = "English",
+        nativeLabel = "English",
+        localeTag = "en-US",
+        englishName = "English"
+    ),
     HINDI(
         code = "hi",
         displayLabel = "Hindi (हिन्दी)",
         nativeLabel = "हिन्दी",
-        localeTag = "hi-IN"
+        localeTag = "hi-IN",
+        englishName = "Hindi"
     ),
     TAMIL(
         code = "ta",
         displayLabel = "Tamil (தமிழ்)",
         nativeLabel = "தமிழ்",
-        localeTag = "ta-IN"
+        localeTag = "ta-IN",
+        englishName = "Tamil"
+    ),
+    URDU(
+        code = "ur",
+        displayLabel = "Urdu (اردو)",
+        nativeLabel = "اردو",
+        localeTag = "ur-PK",
+        englishName = "Urdu"
+    ),
+    MARATHI(
+        code = "mr",
+        displayLabel = "Marathi (मराठी)",
+        nativeLabel = "मराठी",
+        localeTag = "mr-IN",
+        englishName = "Marathi"
+    ),
+    KANNADA(
+        code = "kn",
+        displayLabel = "Kannada (ಕನ್ನಡ)",
+        nativeLabel = "ಕನ್ನಡ",
+        localeTag = "kn-IN",
+        englishName = "Kannada"
+    ),
+    KOREAN(
+        code = "ko",
+        displayLabel = "Korean (한국어)",
+        nativeLabel = "한국어",
+        localeTag = "ko-KR",
+        englishName = "Korean"
     );
 
     companion object {
-        fun fromCode(code: String?): TargetLanguage {
+        fun fromCode(code: String?): AppLanguage {
             return entries.firstOrNull { it.code == code } ?: HINDI
+        }
+
+        fun targetLanguages(): List<AppLanguage> {
+            return entries.filter { it != AUTO }
+        }
+    }
+}
+
+typealias TargetLanguage = AppLanguage
+
+enum class VoicePersona(
+    val key: String,
+    val displayLabel: String,
+    val geminiVoiceName: String,
+    val isMale: Boolean
+) {
+    FEMALE_WARM("female_warm", "Female — Warm & Clear (Aoede)", "Aoede", false),
+    FEMALE_BRIGHT("female_bright", "Female — Natural & Soft (Kore)", "Kore", false),
+    MALE_DEEP("male_deep", "Male — Calm & Clear (Puck)", "Puck", true),
+    MALE_STRONG("male_strong", "Male — Deep & Steady (Fenrir)", "Fenrir", true);
+
+    companion object {
+        fun fromKey(key: String?): VoicePersona {
+            return entries.firstOrNull { it.key == key } ?: FEMALE_WARM
         }
     }
 }
@@ -41,13 +110,14 @@ enum class AudioSourceMode(val key: String) {
 }
 
 enum class SttEngine(val key: String) {
+    GEMINI_LIVE_STREAM("gemini_live_stream"),
     ANDROID_SPEECH_RECOGNIZER("android_stt"),
     OPENAI_WHISPER("openai_whisper"),
     GEMINI_DIRECT_AUDIO("gemini_audio");
 
     companion object {
         fun fromKey(key: String?): SttEngine {
-            return entries.firstOrNull { it.key == key } ?: ANDROID_SPEECH_RECOGNIZER
+            return entries.firstOrNull { it.key == key } ?: GEMINI_LIVE_STREAM
         }
     }
 }
@@ -70,16 +140,28 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_OPENAI_API, "")?.trim().orEmpty()
         set(value) = prefs.edit().putString(KEY_OPENAI_API, value.trim()).apply()
 
-    var targetLanguage: TargetLanguage
-        get() = TargetLanguage.fromCode(prefs.getString(KEY_LANGUAGE, TargetLanguage.HINDI.code))
+    var sourceLanguage: AppLanguage
+        get() = AppLanguage.fromCode(prefs.getString(KEY_SOURCE_LANGUAGE, AppLanguage.AUTO.code))
+        set(value) = prefs.edit().putString(KEY_SOURCE_LANGUAGE, value.code).apply()
+
+    var targetLanguage: AppLanguage
+        get() = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.HINDI.code))
         set(value) = prefs.edit().putString(KEY_LANGUAGE, value.code).apply()
+
+    var voicePersona: VoicePersona
+        get() = VoicePersona.fromKey(prefs.getString(KEY_VOICE_PERSONA, VoicePersona.FEMALE_WARM.key))
+        set(value) = prefs.edit().putString(KEY_VOICE_PERSONA, value.key).apply()
+
+    var autoHeadphoneTranslate: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_HEADPHONE, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_HEADPHONE, value).apply()
 
     var audioSourceMode: AudioSourceMode
         get() = AudioSourceMode.fromKey(prefs.getString(KEY_AUDIO_SOURCE, AudioSourceMode.SPEAKER_MIC.key))
         set(value) = prefs.edit().putString(KEY_AUDIO_SOURCE, value.key).apply()
 
     var sttEngine: SttEngine
-        get() = SttEngine.fromKey(prefs.getString(KEY_STT_ENGINE, SttEngine.ANDROID_SPEECH_RECOGNIZER.key))
+        get() = SttEngine.fromKey(prefs.getString(KEY_STT_ENGINE, SttEngine.GEMINI_LIVE_STREAM.key))
         set(value) = prefs.edit().putString(KEY_STT_ENGINE, value.key).apply()
 
     var speechRate: Float
@@ -107,7 +189,10 @@ class AppPreferences(context: Context) {
         private const val KEY_GEMINI_API = "gemini_api_key"
         private const val KEY_GEMINI_MODEL = "gemini_model"
         private const val KEY_OPENAI_API = "openai_api_key"
+        private const val KEY_SOURCE_LANGUAGE = "source_language"
         private const val KEY_LANGUAGE = "target_language"
+        private const val KEY_VOICE_PERSONA = "voice_persona"
+        private const val KEY_AUTO_HEADPHONE = "auto_headphone_translate"
         private const val KEY_AUDIO_SOURCE = "audio_source_mode"
         private const val KEY_STT_ENGINE = "stt_engine"
         private const val KEY_SPEECH_RATE = "speech_rate"
