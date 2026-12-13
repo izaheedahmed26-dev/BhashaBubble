@@ -10,62 +10,32 @@ enum class AppLanguage(
     val localeTag: String,
     val englishName: String
 ) {
-    AUTO(
-        code = "auto",
-        displayLabel = "Auto Detect",
-        nativeLabel = "Auto",
-        localeTag = "en-US",
-        englishName = "the spoken language automatically"
-    ),
-    ENGLISH(
-        code = "en",
-        displayLabel = "English",
-        nativeLabel = "English",
-        localeTag = "en-US",
-        englishName = "English"
-    ),
-    HINDI(
-        code = "hi",
-        displayLabel = "Hindi (हिन्दी)",
-        nativeLabel = "हिन्दी",
-        localeTag = "hi-IN",
-        englishName = "Hindi"
-    ),
-    TAMIL(
-        code = "ta",
-        displayLabel = "Tamil (தமிழ்)",
-        nativeLabel = "தமிழ்",
-        localeTag = "ta-IN",
-        englishName = "Tamil"
-    ),
-    URDU(
-        code = "ur",
-        displayLabel = "Urdu (اردو)",
-        nativeLabel = "اردو",
-        localeTag = "ur-PK",
-        englishName = "Urdu"
-    ),
-    MARATHI(
-        code = "mr",
-        displayLabel = "Marathi (मराठी)",
-        nativeLabel = "मराठी",
-        localeTag = "mr-IN",
-        englishName = "Marathi"
-    ),
-    KANNADA(
-        code = "kn",
-        displayLabel = "Kannada (ಕನ್ನಡ)",
-        nativeLabel = "ಕನ್ನಡ",
-        localeTag = "kn-IN",
-        englishName = "Kannada"
-    ),
-    KOREAN(
-        code = "ko",
-        displayLabel = "Korean (한국어)",
-        nativeLabel = "한국어",
-        localeTag = "ko-KR",
-        englishName = "Korean"
-    );
+    AUTO("auto", "Auto Detect (All Languages)", "Auto", "en-US", "any spoken language automatically"),
+    ENGLISH("en", "English", "English", "en-US", "English"),
+    HINDI("hi", "Hindi (हिन्दी)", "हिन्दी", "hi-IN", "Hindi"),
+    TAMIL("ta", "Tamil (தமிழ்)", "தமிழ்", "ta-IN", "Tamil"),
+    URDU("ur", "Urdu (اردو)", "اردو", "ur-PK", "Urdu"),
+    MARATHI("mr", "Marathi (मराठी)", "मराठी", "mr-IN", "Marathi"),
+    KANNADA("kn", "Kannada (ಕನ್ನಡ)", "ಕನ್ನಡ", "kn-IN", "Kannada"),
+    TELUGU("te", "Telugu (తెలుగు)", "తెలుగు", "te-IN", "Telugu"),
+    MALAYALAM("ml", "Malayalam (മലയാളം)", "മലയാളം", "ml-IN", "Malayalam"),
+    BENGALI("bn", "Bengali (বাংলা)", "বাংলা", "bn-IN", "Bengali"),
+    GUJARATI("gu", "Gujarati (ગુજરાતી)", "ગુજરાતી", "gu-IN", "Gujarati"),
+    PUNJABI("pa", "Punjabi (ਪੰਜਾਬੀ)", "ਪੰਜਾਬੀ", "pa-IN", "Punjabi"),
+    KOREAN("ko", "Korean (한국어)", "한국어", "ko-KR", "Korean"),
+    JAPANESE("ja", "Japanese (日本語)", "日本語", "ja-JP", "Japanese"),
+    CHINESE("zh", "Chinese (中文)", "中文", "zh-CN", "Mandarin Chinese"),
+    ARABIC("ar", "Arabic (العربية)", "العربية", "ar-SA", "Arabic"),
+    SPANISH("es", "Spanish (Español)", "Español", "es-ES", "Spanish"),
+    FRENCH("fr", "French (Français)", "Français", "fr-FR", "French"),
+    GERMAN("de", "German (Deutsch)", "Deutsch", "de-DE", "German"),
+    RUSSIAN("ru", "Russian (Русский)", "Русский", "ru-RU", "Russian"),
+    PORTUGUESE("pt", "Portuguese (Português)", "Português", "pt-BR", "Portuguese"),
+    TURKISH("tr", "Turkish (Türkçe)", "Türkçe", "tr-TR", "Turkish"),
+    ITALIAN("it", "Italian (Italiano)", "Italiano", "it-IT", "Italian"),
+    INDONESIAN("id", "Indonesian (Bahasa)", "Bahasa", "id-ID", "Indonesian"),
+    THAI("th", "Thai (ไทย)", "ไทย", "th-TH", "Thai"),
+    VIETNAMESE("vi", "Vietnamese (Tiếng Việt)", "Tiếng Việt", "vi-VN", "Vietnamese");
 
     companion object {
         fun fromCode(code: String?): AppLanguage {
