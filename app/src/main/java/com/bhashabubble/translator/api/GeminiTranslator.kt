@@ -35,12 +35,8 @@ class GeminiTranslator {
             return@withContext Result.failure(IllegalStateException("Paste your free Gemini API key in Settings."))
         }
 
-        val languageInstruction = when (targetLanguage) {
-            TargetLanguage.HINDI ->
-                "Translate into simple, natural spoken Hindi (Devanagari script) suitable for listening aloud."
-            TargetLanguage.TAMIL ->
-                "Translate into simple, natural spoken Tamil (Tamil script) suitable for listening aloud."
-        }
+        val languageInstruction =
+            "Translate into simple, natural spoken ${targetLanguage.englishName} (${targetLanguage.nativeLabel} script) suitable for listening aloud."
 
         val systemPrompt = buildString {
             append("You are a real-time spoken course interpreter. ")
@@ -79,16 +75,13 @@ class GeminiTranslator {
             return@withContext Result.failure(IllegalStateException("Paste your free Gemini API key in Settings."))
         }
 
-        val targetName = when (targetLanguage) {
-            TargetLanguage.HINDI -> "simple, natural spoken Hindi (Devanagari script)"
-            TargetLanguage.TAMIL -> "simple, natural spoken Tamil (Tamil script)"
-        }
+        val targetName = "simple, natural spoken ${targetLanguage.englishName} (${targetLanguage.nativeLabel} script)"
 
         val prompt = buildString {
-            append("Listen to this short English lecture audio clip. ")
-            append("1) Transcribe the spoken English. ")
-            append("2) Translate it into $targetName, keeping cybersecurity terms like Firewall, Malware, Phishing, VPN, Ransomware, and Encryption clear. ")
-            append("If there is no clear English speech, return empty strings. ")
+            append("Listen to this short spoken audio clip. ")
+            append("1) Transcribe the spoken source speech. ")
+            append("2) Translate it into $targetName, keeping technical terms clear. ")
+            append("If there is no clear speech, return empty strings. ")
             append("Respond strictly as JSON: {\"english\":\"...\",\"translated\":\"...\"}")
         }
 
@@ -133,7 +126,7 @@ class GeminiTranslator {
         model: String
     ): Result<String> {
         val safeModel = model.trim().ifEmpty { "gemini-2.5-flash" }
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey"
+        val url = "[https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey](https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey)"
 
         return try {
             val request = Request.Builder()
