@@ -126,8 +126,8 @@ class GeminiTranslator {
         model: String
     ): Result<String> {
         val safeModel = model.trim().ifEmpty { "gemini-2.5-flash" }
-        val url = "[https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey](https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey)"
-
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey"
+        
         return try {
             val request = Request.Builder()
                 .url(url)
