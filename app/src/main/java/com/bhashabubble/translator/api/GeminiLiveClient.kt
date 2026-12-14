@@ -23,7 +23,7 @@ class GeminiLiveClient(
 ) {
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(15, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
     private var webSocket: WebSocket? = null
@@ -39,7 +39,8 @@ class GeminiLiveClient(
     ) {
         disconnect()
 
-        if (apiKey.isBlank()) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isBlank()) {
             onError("Gemini API key missing")
             return
         }
@@ -47,7 +48,7 @@ class GeminiLiveClient(
         initAudioTrack()
         onStatusChange("Connecting live stream...")
 
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
+        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$cleanKey"
         val request = Request.Builder().url(url).build()
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
@@ -64,14 +65,19 @@ class GeminiLiveClient(
                 isConnected = false
                 isSetupComplete = false
                 onPlaybackStateChanged(false)
-                onError(t.message ?: "Live stream disconnected")
+                val detail = response?.message?.takeIf { it.isNotBlank() } ?: t.message ?: "Live stream disconnected"
+                onError(detail)
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
                 isConnected = false
                 isSetupComplete = false
                 onPlaybackStateChanged(false)
-                onStatusChange("Live stream stopped")
+                if (reason.isNotBlank()) {
+                    onError("Closed ($code): $reason")
+                } else {
+                    onStatusChange("Live stream stopped")
+                }
             }
         })
     }
@@ -101,7 +107,7 @@ class GeminiLiveClient(
 
         val setupJson = JSONObject().apply {
             put("setup", JSONObject().apply {
-                put("model", "models/gemini-2.0-flash-exp")
+                put("model", "models/gemini-2.5-flash-native-audio-preview-09-2025")
                 put("generationConfig", JSONObject().apply {
                     put("responseModalities", JSONArray().put("AUDIO"))
                     put("speechConfig", JSONObject().apply {
