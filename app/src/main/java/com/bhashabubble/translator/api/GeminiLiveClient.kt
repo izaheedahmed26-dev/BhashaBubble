@@ -73,8 +73,8 @@ class GeminiLiveClient(
                 isConnected = false
                 isSetupComplete = false
                 onPlaybackStateChanged(false)
-                if (reason.isNotBlank()) {
-                    onError("Closed ($code): $reason")
+                if (code != 1000) {
+                    onError("Closed ($code): ${reason.ifBlank { "Rejected by server" }}")
                 } else {
                     onStatusChange("Live stream stopped")
                 }
@@ -107,7 +107,7 @@ class GeminiLiveClient(
 
         val setupJson = JSONObject().apply {
             put("setup", JSONObject().apply {
-                put("model", "models/gemini-2.5-flash-native-audio-preview-09-2025")
+                put("model", "models/gemini-3.8-live")
                 put("generationConfig", JSONObject().apply {
                     put("responseModalities", JSONArray().put("AUDIO"))
                     put("speechConfig", JSONObject().apply {
