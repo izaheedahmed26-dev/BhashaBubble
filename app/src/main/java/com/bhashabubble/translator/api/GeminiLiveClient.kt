@@ -54,6 +54,7 @@ class GeminiLiveClient(
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 isConnected = true
+                onStatusChange("Socket open, configuring...")
                 sendSetupMessage(ws, sourceLanguage, targetLanguage, voicePersona)
             }
 
@@ -66,7 +67,7 @@ class GeminiLiveClient(
                 isSetupComplete = false
                 onPlaybackStateChanged(false)
                 val detail = response?.message?.takeIf { it.isNotBlank() } ?: t.message ?: "Live stream disconnected"
-                onError(detail)
+                onError("Socket fail: $detail")
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
@@ -107,7 +108,7 @@ class GeminiLiveClient(
 
         val setupJson = JSONObject().apply {
             put("setup", JSONObject().apply {
-                put("model", "models/gemini-3.8-live")
+                put("model", "models/gemini-4-live-translate")
                 put("generationConfig", JSONObject().apply {
                     put("responseModalities", JSONArray().put("AUDIO"))
                     put("speechConfig", JSONObject().apply {
@@ -133,10 +134,10 @@ class GeminiLiveClient(
         val base64Audio = Base64.encodeToString(pcm16kBytes, Base64.NO_WRAP)
         val payload = JSONObject().apply {
             put("realtimeInput", JSONObject().apply {
-                put("mediaChunks", JSONArray().put(JSONObject().apply {
+                put("audio", JSONObject().apply {
                     put("mimeType", "audio/pcm;rate=16000")
                     put("data", base64Audio)
-                }))
+                })
             })
         }
         webSocket?.send(payload.toString())
@@ -145,6 +146,12 @@ class GeminiLiveClient(
     private fun handleServerMessage(rawText: String) {
         try {
             val json = JSONObject(rawText)
+
+            if (json.has("error")) {
+                val msg = json.optJSONObject("error")?.optString("message") ?: "Server error"
+                onError(msg)
+                return
+            }
 
             if (json.has("setupComplete")) {
                 isSetupComplete = true
